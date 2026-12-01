@@ -1,5 +1,3 @@
-import "dotenv/config";
-import { randomUUID } from "crypto";
 import { WebSocketServer, createWebSocketStream } from "ws";
 import http from "http";
 import { Readable } from "stream";
@@ -7,9 +5,10 @@ import { once } from "events";
 import { connect } from "net";
 import { pipeline } from "stream/promises";
 import { Tunnel, ConfigHandler } from "cloudflared";
+import service from "./service.mjs";
 
-const UUID = process.env.UUID || randomUUID();
-console.log(`UUID: ${UUID}`);
+const input = service.input();
+const UUID = input.uuid.expose();
 const USER = Buffer.from(UUID.replace(/-/g, ""), "hex");
 
 const server = http.createServer((_, res) => {
@@ -21,13 +20,16 @@ new WebSocketServer({ server }).on("connection", (ws, req) =>
   handle(toReadable(req, ws), ws),
 );
 
-server.listen(8080, () => {
-  if (process.env.TOKEN) {
-    const tunnel = Tunnel.withToken(process.env.TOKEN);
+server.listen(service.port(), "0.0.0.0", () => {
+  if (input.token) {
+    const tunnel = Tunnel.withToken(input.token.expose());
+    tunnel.on("error", (err) => console.error("tunnel:", err.message));
     new ConfigHandler(tunnel);
     tunnel.once("url", (url) => console.log(`SNI: ${url}`));
   } else {
-    Tunnel.quick("http://[::]:8080").once("url", (url) =>
+    const tunnel = Tunnel.quick(`http://[::]:${service.port()}`);
+    tunnel.on("error", (err) => console.error("tunnel:", err.message));
+    tunnel.once("url", (url) =>
       console.log(`SNI: ${new URL(url).hostname}`),
     );
   }
